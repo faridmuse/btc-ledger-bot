@@ -103,6 +103,12 @@ class Bot:
         elif dd > BRAKE_DD:
             self.brake_on = True
 
+    def _available_btc(self):
+        """BTC balance less the spend of buys still waiting to fill: a buy larger than
+        this would be rejected (insufficient_btc), so the bot holds instead."""
+        reserved = sum(v.pending_spend for v in self.views.values())
+        return self.btc - reserved
+
     def decide(self, line):
         try:
             c = json.loads(line)
@@ -172,8 +178,10 @@ class Bot:
             # Pyramid once on continued strength.
             if (not v.added and v.entry is not None
                     and kf >= v.entry * (1.0 + ADD_TRIGGER) and v.fast > v.slow):
-                v.added = True
                 spend = int(self._equity() * ADD_PCT // 100)
+                if spend > self._available_btc():
+                    return HOLD
+                v.added = True
                 v.pending = ("buy", t)
                 v.pending_spend = spend
                 return {"action": "buy", "pct": ADD_PCT}
@@ -189,6 +197,8 @@ class Bot:
         momentum_ok = v.closes[-1] > v.closes[0]
         if v.fast > v.slow and kf > v.slow and momentum_ok:
             spend = int(self._equity() * BUY_PCT // 100)
+            if spend > self._available_btc():
+                return HOLD
             v.pending = ("buy", t)
             v.pending_spend = spend
             return {"action": "buy", "pct": BUY_PCT}
